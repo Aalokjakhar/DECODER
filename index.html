@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#0b6e69">
+<title>Backtest Decoder</title>
+<style>
+:root{color-scheme:light;--bg:#eef2f1;--card:#fff;--ink:#14272b;--mut:#566a6e;--line:#c5d2d1;--acc:#0b6e69;--on:#fff;--warn:#ffe3a3;--wink:#3d2b00}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1c1f;--card:#172a2e;--ink:#e4efed;--mut:#9db3b5;--line:#315056;--acc:#5cc7bd;--on:#08201e;--warn:#5a4512;--wink:#ffe9b5}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:12px}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:14px 0 4px}
+#status{color:var(--mut);font-size:13px}
+#out,textarea,input,select{width:100%;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
+#out{height:30vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-left:4px solid var(--acc)}
+#text{height:30vh}
+button,.file{background:var(--acc);color:var(--on);border:0;border-radius:8px;padding:10px 12px;font:inherit;cursor:pointer}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#last{font-size:13px;border-radius:6px}.chip{background:var(--warn);color:var(--wink)}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+summary{font-weight:600;padding:6px 0}
+#list div{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
+#list span{flex:1;overflow-wrap:anywhere}
+</style></head><body><main>
+<h1>Backtest Decoder</h1><div id="status" role="status"></div>
+<div id="last"></div><h2>Updated text</h2><div id="out"></div>
+<h2><label for="text">Original text</label></h2>
+<textarea id="text" placeholder="Write your backtesting notes here" autocapitalize="off" spellcheck="false"></textarea>
+<div class="row"><button id="stop">Save file</button></div>
+<div id="saveBox" hidden>
+<h2><label for="fname">File name</label></h2><input id="fname">
+<h2><label for="what">What to save</label></h2>
+<select id="what"><option value="both">Original and updated text</option><option value="o">Original text only</option><option value="d">Updated text only</option></select>
+<div class="row"><button id="choose">Choose location and save</button><button id="cancel">Cancel</button></div></div>
+<div id="saveMsg" role="status"></div>
+<h2>Unknown shortcuts (tap to add)</h2><div class="row" id="unknown"></div>
+
+<details id="dict"><summary>Dictionary (<span id="count">0</span>)</summary>
+<div class="row"><input id="code" placeholder="Shortcut" aria-label="Shortcut" autocapitalize="off"><input id="mean" placeholder="Full meaning" aria-label="Full meaning"><button id="add">Save shortcut</button></div>
+<h2>Add many at once</h2>
+<textarea id="bulk" rows="4" placeholder="One per line:&#10;shortcut = full meaning" aria-label="Many shortcuts"></textarea>
+<div class="row"><button id="addBulk">Add all</button></div>
+<div class="row" id="undo" hidden><span id="undoMsg"></span><button id="undoBtn">Undo</button></div><div id="list"></div></details>
+
+<details><summary>Backup and export</summary>
+<div class="row"><button id="backup">Download backup</button>
+<label class="file">Restore backup<input id="restore" type="file" accept=".json,application/json" hidden></label>
+<button id="expO">Export original</button><button id="expD">Export updated</button></div></details>
+</main>
+<script>
+const KEY='backtestDecoder.v1';
+const $=id=>document.getElementById(id);
+let dict=[],canSave=true,decoded='';
+const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+
+// CORE
+function decode(text,dict){
+  if(!dict.length)return text;
+  const exact=new Map(dict), low=new Map(dict.map(([k,v])=>[k.toLowerCase(),v]));
+  const keys=dict.map(d=>d[0]).sort((a,b)=>b.length-a.length).map(esc).join('|');
+  const re=new RegExp('(?<![\\p{L}\\p{N}_])(?:'+keys+')(?![\\p{L}\\p{N}_])','giu');
+  return text.replace(re,m=>exact.has(m)?exact.get(m):low.get(m.toLowerCase())??m);
+}
+// Looks like a shortcut: 2+ capitals, or letters mixed with digits
+function unknowns(text,dict){
+  const rest=decode(text,dict.map(([k])=>[k,' ']));
+  const words=rest.match(/[\p{L}\p{N}]+(?:[\/&+-][\p{L}\p{N}]+)*/gu)||[];
+  return [...new Set(words.filter(w=>/^(?=(?:.*\p{Lu}){2})[^\p{Ll}]+$/u.test(w)||(/\p{L}/u.test(w)&&/\p{N}/u.test(w))))];
+}
+// END CORE
+
+function save(){
+  if(!canSave)return;
+  try{localStorage.setItem(KEY,JSON.stringify({text:$('text').value,dict}));$('status').textContent='Saved on this phone';}
+  catch(e){$('status').textContent='NOT saved. Download a backup before closing.';}
+}
+function el(tag,txt,cls,fn){const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;if(fn)e.onclick=fn;return e;}
+function edit(k,v){$('dict').open=true;$('code').value=k;$('mean').value=v;$('mean').focus();}
+function update(){
+  const t=$('text').value;
+  decoded=decode(t,dict);$('out').textContent=decoded;
+  const u=unknowns(t,dict);
+  $('unknown').replaceChildren(...(u.length?u.map(w=>el('button',w,'chip',()=>edit(w,''))):[el('span','None found')]));
+}
+let removed=[];
+function showUndo(){$('undo').hidden=!removed.length;if(removed.length)$('undoMsg').textContent='Deleted '+removed[removed.length-1][0];}
+function showBackup(){
+  let t=0;try{t=+localStorage.getItem(KEY+'.backup')||0;}catch(e){}
+  const n=Math.floor((Date.now()-t)/864e5);
+  $('last').textContent=!t?'No backup downloaded yet':'Last backup: '+new Date(t).toLocaleDateString()+(n>=7?'. Over a week old, download a new one.':'');
+  $('last').className=!t||n>=7?'chip':'';
+}
+function drawList(){
+  $('count').textContent=dict.length;
+  $('list').replaceChildren(...dict.map(([k,v])=>{
+    const d=el('div','');
+    d.append(el('span',k+' = '+v),el('button','Edit','',()=>edit(k,v)),el('button','Delete','',()=>{
+      const i=dict.findIndex(x=>x[0]===k);removed.push(dict.splice(i,1)[0]);showUndo();refresh();}));
+    return d;}));
+}
+function refresh(){drawList();update();save();}
+function put(k,v){
+  k=k.trim();v=v.trim();if(!k||!v)return false;
+  const i=dict.findIndex(x=>x[0].toLowerCase()===k.toLowerCase());
+  if(i<0)dict.push([k,v]);else dict[i]=[k,v];
+  return true;
+}
+$('stop').onclick=()=>{$('saveBox').hidden=false;$('saveMsg').textContent='';$('fname').value='backtest-'+day();$('fname').focus();};
+$('cancel').onclick=()=>{$('saveBox').hidden=true;};
+$('choose').onclick=async()=>{
+  let name=$('fname').value.trim().replace(/[\\\/:*?"<>|]/g,'-');
+  if(!name)return alert('Enter a file name.');
+  if(!/\.txt$/i.test(name))name+='.txt';
+  const t=$('text').value,w=$('what').value;
+  const data=w==='o'?t:w==='d'?decoded:'ORIGINAL TEXT\n\n'+t+'\n\nUPDATED TEXT\n\n'+decoded;
+  const done=m=>{$('saveMsg').textContent=m;$('saveBox').hidden=true;};
+  if(window.showSaveFilePicker){
+    try{
+      const handle=await showSaveFilePicker({suggestedName:name,types:[{description:'Text file',accept:{'text/plain':['.txt']}}]});
+      const s=await handle.createWritable();await s.write(data);await s.close();
+      return done('Saved as '+handle.name);
+    }catch(e){if(e.name==='AbortError'){$('saveMsg').textContent='Not saved. Choose a location to save.';return;}}
+  }
+  download(name,data);
+  done('The location chooser did not work here. Sent '+name+' to your browser downloads; check the Downloads folder.');
+};
+$('text').oninput=()=>{update();save();};
+$('add').onclick=()=>{
+  if(!put($('code').value,$('mean').value))return alert('Enter both the shortcut and its meaning.');
+  $('code').value=$('mean').value='';refresh();
+};
+$('addBulk').onclick=()=>{
+  const bad=$('bulk').value.split('\n').filter(l=>{
+    if(!l.trim())return false;
+    const i=l.indexOf('=');return i<0||!put(l.slice(0,i),l.slice(i+1));});
+  $('bulk').value=bad.join('\n');refresh();
+  if(bad.length)alert('Lines left in the box need the form: shortcut = meaning');
+};
+function download(name,data){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([data],{type:'text/plain;charset=utf-8'}));
+  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+const day=()=>new Date().toLocaleDateString('en-CA');
+$('undoBtn').onclick=()=>{const [k,v]=removed.pop();if(!dict.some(x=>x[0].toLowerCase()===k.toLowerCase()))put(k,v);showUndo();refresh();};
+$('backup').onclick=()=>{download('decoder-backup-'+day()+'.json',JSON.stringify({text:$('text').value,dict}));try{localStorage.setItem(KEY+'.backup',Date.now());}catch(e){}showBackup();};
+$('expO').onclick=()=>download('original-'+day()+'.txt',$('text').value);
+$('expD').onclick=()=>download('updated-'+day()+'.txt',decoded);
+const valid=d=>d&&typeof d.text==='string'&&Array.isArray(d.dict)&&d.dict.every(x=>Array.isArray(x)&&x.length===2&&x.every(s=>typeof s==='string'&&s));
+$('restore').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());if(!valid(d))throw 0;
+    if(confirm('Replace the current draft and dictionary with this backup?')){$('text').value=d.text;dict=d.dict;canSave=true;refresh();}
+  }catch(err){alert('This file is not a decoder backup.');}
+  e.target.value='';
+};
+try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){const d=JSON.parse(raw);if(!valid(d))throw 0;$('text').value=d.text;dict=d.dict;}
+  $('status').textContent='Ready';
+}catch(e){canSave=false;$('status').textContent='Saved data could not be read. Autosave is off; restore a backup.';}
+drawList();update();showBackup();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
+</script></body></html>
