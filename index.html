@@ -13,17 +13,29 @@ h1{font-size:20px;margin:0}h2{font-size:15px;margin:14px 0 4px}
 #status{color:var(--mut);font-size:13px}
 #out,textarea,input,select{width:100%;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
 #out{height:30vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-left:4px solid var(--acc)}
-#text{height:30vh}
+#text{height:30vh}label{display:block;font-size:13px;margin-top:6px}#remind{padding:8px;border-radius:8px}#remind[hidden]{display:none}
 button,.file{background:var(--acc);color:var(--on);border:0;border-radius:8px;padding:10px 12px;font:inherit;cursor:pointer}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 #last{font-size:13px;border-radius:6px}.chip{background:var(--warn);color:var(--wink)}
 details{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
 summary{font-weight:600;padding:6px 0}
 #list div{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
+header{display:flex;justify-content:space-between;align-items:center}header #dots{background:none;color:var(--ink);font-size:26px;min-width:48px}
+main{position:relative}#menu{position:absolute;right:12px;top:60px;z-index:2;background:var(--card);border:1px solid var(--line);border-radius:10px;min-width:210px;padding:4px}
+#menu[hidden]{display:none}#menu button{display:block;width:100%;text-align:left;background:none;color:var(--ink)}
+.caret{display:inline-block;width:2px;height:1.2em;margin:0 -1px;vertical-align:text-bottom;background:var(--acc);animation:blink 1s step-end infinite}@keyframes blink{50%{opacity:0}}
+#unknown .chip{background:none;color:var(--ink);border:1px solid var(--line)}
+#last.chip{background:none;color:var(--mut)}
 #list span{flex:1;overflow-wrap:anywhere}
 </style></head><body><main>
-<h1>Backtest Decoder</h1><div id="status" role="status"></div>
-<div id="last"></div><h2>Updated text</h2><div id="out"></div>
+<header><div><h1>Backtest Decoder</h1><div id="status" role="status"></div></div><button id="dots" aria-label="Menu" aria-expanded="false">&#8942;</button></header>
+<nav id="menu" hidden><button data-go="dict">Dictionary</button><button data-go="files">Backup and export</button><button data-tool="searchBar">Search in notes</button><button data-tool="sizeBar">Panel sizes</button></nav>
+<div id="home">
+<div class="row chip" id="remind" hidden><span id="remindMsg" style="flex-basis:100%"></span><button id="later">Later</button><button id="remindBackup">Download backup</button></div>
+<div id="sizeBar" hidden><label for="size">Panel sizes (slide to resize)</label><input id="size" type="range" min="15" max="45" value="30"></div>
+<div id="searchBar" hidden><label for="note">Search in notes</label><input id="note" type="search" autocapitalize="off">
+<div class="row"><button id="prev">Previous</button><button id="next">Next</button><span id="hits" aria-live="polite"></span></div></div>
+<h2>Updated text</h2><div id="out"></div>
 <h2><label for="text">Original text</label></h2>
 <textarea id="text" placeholder="Write your backtesting notes here" autocapitalize="off" spellcheck="false"></textarea>
 <div class="row"><button id="stop">Save file</button></div>
@@ -34,18 +46,20 @@ summary{font-weight:600;padding:6px 0}
 <div class="row"><button id="choose">Choose location and save</button><button id="cancel">Cancel</button></div></div>
 <div id="saveMsg" role="status"></div>
 <h2>Unknown shortcuts (tap to add)</h2><div class="row" id="unknown"></div>
+<div id="last"></div>
+</div>
 
-<details id="dict"><summary>Dictionary (<span id="count">0</span>)</summary>
+<section id="dict" hidden><button class="back">&larr; Back to notes</button><h2>Dictionary (<span id="count">0</span>)</h2>
 <div class="row"><input id="code" placeholder="Shortcut" aria-label="Shortcut" autocapitalize="off"><input id="mean" placeholder="Full meaning" aria-label="Full meaning"><button id="add">Save shortcut</button></div>
 <h2>Add many at once</h2>
 <textarea id="bulk" rows="4" placeholder="One per line:&#10;shortcut = full meaning" aria-label="Many shortcuts"></textarea>
 <div class="row"><button id="addBulk">Add all</button></div>
-<div class="row" id="undo" hidden><span id="undoMsg"></span><button id="undoBtn">Undo</button></div><div id="list"></div></details>
+<div class="row" id="undo" hidden><span id="undoMsg"></span><button id="undoBtn">Undo</button></div><h2><label for="find">Search shortcuts</label></h2><input id="find" type="search" placeholder="Type a shortcut or meaning" autocapitalize="off"><div id="found" aria-live="polite"></div><div id="list"></div></section>
 
-<details><summary>Backup and export</summary>
+<section id="files" hidden><button class="back">&larr; Back to notes</button><h2>Backup and export</h2>
 <div class="row"><button id="backup">Download backup</button>
 <label class="file">Restore backup<input id="restore" type="file" accept=".json,application/json" hidden></label>
-<button id="expO">Export original</button><button id="expD">Export updated</button></div></details>
+<button id="expO">Export original</button><button id="expD">Export updated</button></div></section>
 </main>
 <script>
 const KEY='backtestDecoder.v1';
@@ -75,10 +89,27 @@ function save(){
   catch(e){$('status').textContent='NOT saved. Download a backup before closing.';}
 }
 function el(tag,txt,cls,fn){const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;if(fn)e.onclick=fn;return e;}
-function edit(k,v){$('dict').open=true;$('code').value=k;$('mean').value=v;$('mean').focus();}
+function show(id){for(const x of ['home','dict','files'])$(x).hidden=x!==id;scrollTo(0,0);}
+function closeMenu(){$('menu').hidden=true;$('dots').setAttribute('aria-expanded','false');}
+function edit(k,v){show('dict');$('code').value=k;$('mean').value=v;$('mean').focus();}
+// Show a cursor in Updated text at the matching place, and keep it in view
+function follow(){
+  const box=$('text'),t=box.value,out=$('out'),c=box.selectionStart,w=/[\p{L}\p{N}_]/u;
+  const at=n=>decode(t.slice(0,n),dict).length;
+  let s=c,e=c;
+  while(s>0&&w.test(t[s-1]))s--;
+  while(e<t.length&&w.test(t[e]))e++;
+  let pos;
+  if(s===c||e===c)pos=at(c);
+  else{const a=at(s),b=at(e);pos=decoded.slice(a,b)===t.slice(s,e)?a+c-s:b;}
+  const caret=el('span','','caret');
+  out.replaceChildren(decoded.slice(0,pos),caret,decoded.slice(pos));
+  out.scrollTop+=caret.getBoundingClientRect().top-out.getBoundingClientRect().top-out.clientHeight/2;
+}
+document.addEventListener('selectionchange',()=>{if(document.activeElement===$('text'))follow();});
 function update(){
   const t=$('text').value;
-  decoded=decode(t,dict);$('out').textContent=decoded;
+  decoded=decode(t,dict);follow();
   const u=unknowns(t,dict);
   $('unknown').replaceChildren(...(u.length?u.map(w=>el('button',w,'chip',()=>edit(w,''))):[el('span','None found')]));
 }
@@ -92,17 +123,23 @@ function showBackup(){
 }
 function drawList(){
   $('count').textContent=dict.length;
-  $('list').replaceChildren(...dict.map(([k,v])=>{
+  const q=$('find').value.trim().toLowerCase();
+  const shown=dict.filter(([k,v])=>(k+'\n'+v).toLowerCase().includes(q));
+  $('found').textContent=q?(shown.length?shown.length+' found':'No shortcut matches'):'';
+  $('list').replaceChildren(...shown.map(([k,v])=>{
     const d=el('div','');
     d.append(el('span',k+' = '+v),el('button','Edit','',()=>edit(k,v)),el('button','Delete','',()=>{
       const i=dict.findIndex(x=>x[0]===k);removed.push(dict.splice(i,1)[0]);showUndo();refresh();}));
     return d;}));
 }
-function refresh(){drawList();update();save();}
+function refresh(){drawList();update();save();if(changed){const n=changed;changed=0;remind(pending+n);}}
+let changed=0;
 function put(k,v){
   k=k.trim();v=v.trim();if(!k||!v)return false;
   const i=dict.findIndex(x=>x[0].toLowerCase()===k.toLowerCase());
+  if(i>=0&&dict[i][0]===k&&dict[i][1]===v)return true;
   if(i<0)dict.push([k,v]);else dict[i]=[k,v];
+  changed++;
   return true;
 }
 $('stop').onclick=()=>{$('saveBox').hidden=false;$('saveMsg').textContent='';$('fname').value='backtest-'+day();$('fname').focus();};
@@ -124,7 +161,43 @@ $('choose').onclick=async()=>{
   download(name,data);
   done('The location chooser did not work here. Sent '+name+' to your browser downloads; check the Downloads folder.');
 };
+$('find').oninput=drawList;
+function setSize(n){$('out').style.height=n+'vh';$('text').style.height=(60-n)+'vh';}
+$('size').oninput=()=>{setSize(+$('size').value);try{localStorage.setItem(KEY+'.size',$('size').value);}catch(e){}};
+try{const n=+localStorage.getItem(KEY+'.size');if(n){$('size').value=n;setSize(n);}}catch(e){}
+let at=-1;
+function matches(){
+  const q=$('note').value;if(!q)return [];
+  return [...$('text').value.matchAll(new RegExp(esc(q),'giu'))];
+}
+function go(step){
+  const m=matches();
+  if(!m.length){$('hits').textContent=$('note').value?'No match':'';at=-1;return;}
+  at=at<0?(step>0?0:m.length-1):(at+step+m.length)%m.length;
+  const t=$('text'),i=m[at].index,copy=document.createElement('div'),cs=getComputedStyle(t);
+  copy.style.cssText='position:absolute;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;width:'+t.clientWidth+'px;font:'+cs.font+';line-height:'+cs.lineHeight+';padding:0 '+cs.paddingRight;
+  copy.textContent=t.value.slice(0,i);document.body.append(copy);
+  const y=copy.offsetHeight;copy.remove();
+  t.focus();t.setSelectionRange(i,i+m[at][0].length);t.scrollTop=Math.max(0,y-t.clientHeight/2);
+  $('hits').textContent=(at+1)+' of '+m.length;
+}
+$('note').oninput=()=>{at=-1;const n=matches().length;$('hits').textContent=$('note').value?n+' found':'';};
+$('next').onclick=()=>go(1);$('prev').onclick=()=>go(-1);
+let pending=0;try{pending=+localStorage.getItem(KEY+'.pending')||0;}catch(e){}
+function remind(n,show=true){
+  pending=n;try{localStorage.setItem(KEY+'.pending',n);}catch(e){}
+  $('remind').hidden=!n||!show;
+  $('remindMsg').textContent=n+' shortcut change'+(n===1?'':'s')+' since your last backup';
+}
+$('later').onclick=()=>{$('remind').hidden=true;};
+$('remindBackup').onclick=()=>$('backup').click();
+remind(pending);
 $('text').oninput=()=>{update();save();};
+$('dots').onclick=()=>{const open=$('menu').hidden;$('menu').hidden=!open;$('dots').setAttribute('aria-expanded',open);};
+document.addEventListener('click',e=>{if(!e.target.closest('header,#menu'))closeMenu();});
+for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>{closeMenu();show(b.dataset.go);};
+for(const b of document.querySelectorAll('[data-tool]'))b.onclick=()=>{closeMenu();show('home');const t=$(b.dataset.tool);t.hidden=!t.hidden;};
+for(const b of document.querySelectorAll('.back'))b.onclick=()=>show('home');
 $('add').onclick=()=>{
   if(!put($('code').value,$('mean').value))return alert('Enter both the shortcut and its meaning.');
   $('code').value=$('mean').value='';refresh();
@@ -143,7 +216,7 @@ function download(name,data){
 }
 const day=()=>new Date().toLocaleDateString('en-CA');
 $('undoBtn').onclick=()=>{const [k,v]=removed.pop();if(!dict.some(x=>x[0].toLowerCase()===k.toLowerCase()))put(k,v);showUndo();refresh();};
-$('backup').onclick=()=>{download('decoder-backup-'+day()+'.json',JSON.stringify({text:$('text').value,dict}));try{localStorage.setItem(KEY+'.backup',Date.now());}catch(e){}showBackup();};
+$('backup').onclick=()=>{download('decoder-backup-'+day()+'.json',JSON.stringify({text:$('text').value,dict}));try{localStorage.setItem(KEY+'.backup',Date.now());}catch(e){}showBackup();remind(0);};
 $('expO').onclick=()=>download('original-'+day()+'.txt',$('text').value);
 $('expD').onclick=()=>download('updated-'+day()+'.txt',decoded);
 const valid=d=>d&&typeof d.text==='string'&&Array.isArray(d.dict)&&d.dict.every(x=>Array.isArray(x)&&x.length===2&&x.every(s=>typeof s==='string'&&s));
@@ -151,7 +224,7 @@ $('restore').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
   try{
     const d=JSON.parse(await f.text());if(!valid(d))throw 0;
-    if(confirm('Replace the current draft and dictionary with this backup?')){$('text').value=d.text;dict=d.dict;canSave=true;refresh();}
+    if(confirm('Replace the current draft and dictionary with this backup?')){$('text').value=d.text;dict=d.dict;canSave=true;refresh();remind(0);}
   }catch(err){alert('This file is not a decoder backup.');}
   e.target.value='';
 };
